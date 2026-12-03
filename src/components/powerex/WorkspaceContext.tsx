@@ -204,8 +204,9 @@ export function WorkspaceProvider({ session, children }: { session: Session; chi
         savedCount = data?.length ?? 0;
       }
       if (refreshedRows.length) {
-        const { error: refreshError } = await supabase.from("sales_leads").upsert(refreshedRows, { onConflict: "dedupe_key" });
-        if (refreshError) throw new Error(`Lead details could not be refreshed: ${refreshError.message}`);
+        const metricRows = refreshedRows.map(({ dedupe_key, rating, lead_score, lead_tier }) => ({ dedupe_key, rating, lead_score, lead_tier }));
+        const { data: refreshData, error: refreshError } = await supabase.functions.invoke<FunctionResponse>("powerex-leads", { body: { action: "refreshLeadMetrics", rows: metricRows } });
+        if (refreshError || refreshData?.success === false) throw new Error(`Rating, score and tier could not be refreshed: ${refreshData?.error || refreshError?.message || "Please retry."}`);
       }
 
       if (!(await loadStoredLeads())) throw new Error("Leads were saved, but the updated history could not be reloaded.");

@@ -33,6 +33,15 @@ const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("setUserRole"), email: EmailString, role: z.enum(["admin", "user"]) }),
   z.object({ action: z.literal("getWebhook") }),
   z.object({ action: z.literal("setWebhook"), webhookUrl: WebhookUrl }),
+  z.object({
+    action: z.literal("refreshLeadMetrics"),
+    rows: z.array(z.object({
+      dedupe_key: z.string().trim().min(1).max(600),
+      rating: z.string().trim().max(40).nullable(),
+      lead_score: z.string().trim().max(40).nullable(),
+      lead_tier: z.string().trim().max(40).nullable(),
+    })).max(2000),
+  }),
 ]);
 
 type Action = z.infer<typeof RequestSchema>["action"];
@@ -98,6 +107,11 @@ Deno.serve(async (req) => {
       const saved = await saveWebhookUrl(payload.data.webhookUrl);
       await recordActivity(auth.token, userId, "setWebhook", "", "", 1, "success", `Lead workflow webhook updated.`);
       return json({ success: true, webhookUrl: saved });
+    }
+
+    if (payload.data.action === "refreshLeadMetrics") {
+      const updated = await refreshLeadMetrics(payload.data.rows);
+      return json({ success: true, savedCount: updated });
     }
 
     if (payload.data.action === "syncQueries") {
@@ -281,6 +295,22 @@ async function saveWebhookUrl(webhookUrl: string) {
   const { error } = await client.from("app_settings").upsert({ key: WEBHOOK_SETTING_KEY, value: webhookUrl, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw new Error(`Webhook setting could not be saved: ${error.message}`);
   return webhookUrl;
+}
+
+// Sheet-sourced metrics are refreshed server-side so signed-in users keep
+// edit rights only on pipeline fields (status, notes, follow-up date).
+async function refreshLeadMetrics(rows: Array<{ dedupe_key: string; rating: string | null; lead_score: string | null; lead_tier: string | null }>) {
+  const client = serviceClient();
+  let updated = 0;
+  for (const row of rows) {
+    const { data, error } = await client.from("sales_leads")
+      .update({ rating: row.rating || null, lead_score: row.lead_score || null, lead_tier: row.lead_tier || null })
+      .eq("dedupe_key", row.dedupe_key)
+      .select("id");
+    if (error) throw new Error(`Lead metrics could not be refreshed: ${error.message}`);
+    updated += data?.length ?? 0;
+  }
+  return updated;
 }
 
 async function postWebhook(webhookUrl: string, payload: Record<string, string>) {
