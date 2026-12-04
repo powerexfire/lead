@@ -1,5 +1,5 @@
 # Roadmap
-- [x] Fix Google Sheets Rating, Score, and Tier import and refresh.
+- [ ] Diagnose and fix Google Sheets Rating, Score, and Tier import and display.
 - [ ] Tighten shared-lead access after confirmation on admin approval for new accounts.
 - [x] Add shared persistent lead history with pipeline status, follow-up date, notes, and duplicate-safe saves.
 - [x] Add pipeline controls and duplicate visibility to the leads workspace.
