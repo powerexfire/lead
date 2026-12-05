@@ -30,6 +30,18 @@ export function dedupeLeads(leads: Lead[]) {
   });
 }
 
+export function chunkArray<T>(values: readonly T[], chunkSize: number): T[][] {
+  if (!Number.isInteger(chunkSize) || chunkSize < 1) {
+    throw new RangeError("Chunk size must be a positive integer.");
+  }
+
+  const chunks: T[][] = [];
+  for (let start = 0; start < values.length; start += chunkSize) {
+    chunks.push(values.slice(start, start + chunkSize));
+  }
+  return chunks;
+}
+
 export function cleanLeadMetric(value?: string | null) {
   const trimmed = (value ?? "").trim();
   if (!trimmed) return undefined;

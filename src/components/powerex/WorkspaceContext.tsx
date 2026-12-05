@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { AppRole, AppUser, Lead, LeadActivity, SearchQuery, StatusTone } from "./types";
 import type { LeadStatus } from "./types";
-import { dedupeLeads, makeLeadDedupeKey } from "@/lib/lead-pipeline";
+import { chunkArray, dedupeLeads, makeLeadDedupeKey } from "@/lib/lead-pipeline";
 
 const initialStatus = "Ready to generate leads from live sources.";
 const locationPattern = /^[a-zA-Z0-9\s,.'-]{2,120}$/;
@@ -186,11 +186,19 @@ export function WorkspaceProvider({ session, children }: { session: Session; chi
       }));
 
       const dedupeKeys = rows.map((row) => row.dedupe_key);
-      const { data: existingRows, error: existingError } = await supabase
-        .from("sales_leads")
-        .select("id,dedupe_key")
-        .in("dedupe_key", dedupeKeys);
-      if (existingError) throw new Error(`Lead history could not be checked: ${existingError.message}`);
+      const keyBatches = chunkArray(dedupeKeys, 10);
+      const existingRows: Array<{ id: string; dedupe_key: string }> = [];
+      for (const batchGroup of chunkArray(keyBatches, 10)) {
+        const batchResults = await Promise.all(batchGroup.map(async (batch) => {
+          const { data, error } = await supabase
+            .from("sales_leads")
+            .select("id,dedupe_key")
+            .in("dedupe_key", batch);
+          if (error) throw new Error(`Lead history could not be checked: ${error.message}`);
+          return data ?? [];
+        }));
+        existingRows.push(...batchResults.flat());
+      }
       const existingKeys = new Set((existingRows ?? []).map((row) => row.dedupe_key));
       const freshRows = rows.filter((row) => !existingKeys.has(row.dedupe_key));
       // Existing records are refreshed with the latest sheet-sourced fields only;

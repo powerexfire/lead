@@ -302,13 +302,19 @@ async function saveWebhookUrl(webhookUrl: string) {
 async function refreshLeadMetrics(rows: Array<{ dedupe_key: string; rating: string | null; lead_score: string | null; lead_tier: string | null }>) {
   const client = serviceClient();
   let updated = 0;
-  for (const row of rows) {
-    const { data, error } = await client.from("sales_leads")
-      .update({ rating: row.rating || null, lead_score: row.lead_score || null, lead_tier: row.lead_tier || null })
-      .eq("dedupe_key", row.dedupe_key)
-      .select("id");
-    if (error) throw new Error(`Lead metrics could not be refreshed: ${error.message}`);
-    updated += data?.length ?? 0;
+  const batchSize = 20;
+  for (let offset = 0; offset < rows.length; offset += batchSize) {
+    const batch = rows.slice(offset, offset + batchSize);
+    const results = await Promise.all(batch.map(async (row) => {
+      const { data, error } = await client.from("sales_leads")
+        .update({ rating: row.rating || null, lead_score: row.lead_score || null, lead_tier: row.lead_tier || null })
+        .eq("dedupe_key", row.dedupe_key)
+        .select("id");
+      return { updated: data?.length ?? 0, error: error?.message };
+    }));
+    const failedResult = results.find((result) => result.error);
+    if (failedResult?.error) throw new Error(`Lead metrics could not be refreshed: ${failedResult.error}`);
+    updated += results.reduce((count, result) => count + result.updated, 0);
   }
   return updated;
 }

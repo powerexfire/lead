@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanLeadMetric, dedupeLeads, isLeadStatus, isSafeExternalUrl, isValidWebhookUrl, makeLeadDedupeKey, statusLabel } from "./lead-pipeline";
+import { chunkArray, cleanLeadMetric, dedupeLeads, isLeadStatus, isSafeExternalUrl, isValidWebhookUrl, makeLeadDedupeKey, statusLabel } from "./lead-pipeline";
 import type { Lead, LeadStatus } from "@/components/powerex/types";
 
 const sampleLead = (overrides: Partial<Lead> = {}): Lead => ({
@@ -23,6 +23,14 @@ describe("lead pipeline rules", () => {
     const duplicate = sampleLead({ id: "source-2", name: "North Star School - Pune", website: "northstar.org" });
     const other = sampleLead({ id: "source-3", phone: "+91 98765 43210", name: "West End School", website: "westend.school" });
     expect(dedupeLeads([first, duplicate, other])).toEqual([first, other]);
+  });
+
+  it("splits large database lookups into bounded batches without losing keys", () => {
+    const keys = Array.from({ length: 25 }, (_, index) => `lead-${index}`);
+    const batches = chunkArray(keys, 10);
+
+    expect(batches.map((batch) => batch.length)).toEqual([10, 10, 5]);
+    expect(batches.flat()).toEqual(keys);
   });
 
   it("defaults unknown pipeline stages to new", () => {
